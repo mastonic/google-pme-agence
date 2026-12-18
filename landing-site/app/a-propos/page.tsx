@@ -28,7 +28,7 @@ export default function APropos() {
         <h1>Pulse Locale PME, une marque de HoldMasto</h1>
         <div className="callout" role="note">
           <strong className="mont">En bref</strong>
-          <p>Pulse Locale PME est la marque commerciale de HoldMasto, SASU immatriculée au RCS de Fort-de-France sous le numéro 106 121 536 et présidée par Ludovic Rigah. Elle crée des sites internet, optimise les fiches Google et propose une réceptionniste IA aux artisans, commerçants et TPE, notamment dans les Yvelines (78) et en Eure-et-Loir (28), en travaillant à distance.</p>
+          <p>Pulse Locale PME est la marque commerciale de HoldMasto, SASU immatriculée au RCS de Fort-de-France sous le numéro 106 121 536 et présidée par Ludovic Rigah. Elle crée des sites internet, optimise les fiches Google et propose une réceptionniste IA aux artisans, commerçants et TPE de tous les départements français et des territoires d’outre-mer, en travaillant à distance.</p>
         </div>
 
         <h2>L’entité juridique et la marque</h2>
@@ -44,7 +44,7 @@ export default function APropos() {
         <p>Sites internet en abonnement, optimisation de fiches Google Business Profile, référencement local, contenus, suivi des appels et demandes, et réceptionniste IA. Les tarifs sont publics : dès 49 € HT par mois, sans engagement en mensuel. <a href={siteHref('/#offres')} className="link-underline">Voir les formules</a> · <a href={siteHref('/store/')} className="link-underline">Voir la boutique</a>.</p>
 
         <h2>Où nous intervenons</h2>
-        <p>Nous accompagnons les entreprises de toute la France, à distance, avec des pages dédiées aux <a href={siteHref('/agence-seo-local-yvelines/')} className="link-underline">Yvelines</a> et à l’<a href={siteHref('/agence-seo-local-eure-et-loir/')} className="link-underline">Eure-et-Loir</a>. Nous n’avons pas de bureau dans ces départements et nous ne revendiquons aucune adresse locale.</p>
+        <p>Nous accompagnons les entreprises de France métropolitaine et d’outre-mer, à distance. Nos guides locaux incluent les <a href={siteHref('/agence-seo-local-yvelines/')} className="link-underline">Yvelines</a> et l’<a href={siteHref('/agence-seo-local-eure-et-loir/')} className="link-underline">Eure-et-Loir</a>. Nous n’avons pas de bureau dans ces départements et nous ne revendiquons aucune adresse locale.</p>
 
         <h2>Nos engagements</h2>
         <ul>

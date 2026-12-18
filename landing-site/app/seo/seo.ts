@@ -36,6 +36,11 @@ export const FOUNDER = {
   knowsAbout: ['Référencement local', 'Google Business Profile', 'Google Maps', 'Visibilité dans les assistants IA', 'Réceptionniste IA'],
 }
 
+export const SERVICE_AREAS = [
+  { '@type': 'Country', name: 'France' },
+  { '@type': 'Place', name: 'Outre-mer français' },
+]
+
 export const ORGANIZATION = {
   '@type': 'Organization',
   '@id': ORG_ID,
@@ -49,11 +54,7 @@ export const ORGANIZATION = {
   founder: { '@id': FOUNDER_ID },
   legalName: 'HoldMasto',
   address: { '@type': 'PostalAddress', streetAddress: '2 Impasse Bacouna', postalCode: '97231', addressLocality: 'Le Robert', addressCountry: 'FR' },
-  areaServed: [
-    { '@type': 'AdministrativeArea', name: 'Yvelines (78)' },
-    { '@type': 'AdministrativeArea', name: 'Eure-et-Loir (28)' },
-    { '@type': 'Country', name: 'France' },
-  ],
+  areaServed: SERVICE_AREAS,
   sameAs: ['https://holdmasto.fr'],
   contactPoint: { '@type': 'ContactPoint', contactType: 'customer service', email: 'contact-plp@holdmasto.fr', availableLanguage: 'fr' },
 }

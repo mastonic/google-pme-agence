@@ -5,8 +5,8 @@ import { PageHero, SubShell } from '../components/SubShell'
 import { DEPTS, cityPath, deptPath } from './zones'
 import { siteHref } from '../seo/domains'
 
-const TITLE = 'Zones desservies : Yvelines (78) et Eure-et-Loir (28)'
-const DESC = 'Fiche Google, site internet et réceptionniste IA pour les artisans et commerces des Yvelines et d’Eure-et-Loir : Versailles, Saint-Germain, Chartres, Dreux…'
+const TITLE = 'Zones desservies : France métropolitaine et outre-mer'
+const DESC = 'Fiche Google, site internet et réceptionniste IA pour artisans et commerçants de tous les départements français et des territoires d’outre-mer.'
 
 export const metadata: Metadata = pageMeta({ title: TITLE, description: DESC, path: '/zones/' })
 
@@ -17,13 +17,13 @@ export default function Zones() {
         items={[
           breadcrumbs([['Accueil', '/'], ['Zones desservies', '/zones/']]),
           { '@type': 'CollectionPage', name: 'Zones desservies', url: abs('/zones/'), inLanguage: 'fr-FR', publisher: { '@id': ORG_ID } },
-          itemList('Zones desservies', DEPTS.flatMap((d) => [[`${d.name} (${d.code})`, deptPath(d)] as [string, string], ...d.cities.map((c) => [c.name, cityPath(d, c)] as [string, string])])),
+          itemList('Exemples de guides locaux', DEPTS.flatMap((d) => [[`${d.name} (${d.code})`, deptPath(d)] as [string, string], ...d.cities.map((c) => [c.name, cityPath(d, c)] as [string, string])])),
         ]}
       />
       <PageHero
         eyebrow="Zones desservies"
         title="Visible et joignable dans votre commune."
-        lead="Une page par département et par ville, avec les communes desservies, les recherches de vos clients et la réceptionniste IA qui répond aux appels que vous manquez."
+        lead="Pulse Locale PME accompagne les entreprises à distance dans tous les départements français et les territoires d’outre-mer (DOM-TOM). Les guides ci-dessous sont des exemples, pas une liste des zones couvertes."
       >
         <a href={siteHref('/info/outil-gratuit/')} className="btn btn-primary">Tester ma visibilité en 30 s →</a>
       </PageHero>

@@ -9,7 +9,7 @@ export const dynamic = 'force-static'
 
 const HEAD = `# Pulse Locale PME
 
-> Pulse Locale PME (pulse-locale-pme.fr) est un service français, actif notamment dans les Yvelines (78) et en Eure-et-Loir (28), travaillant à distance partout en France, qui crée et fait vivre la présence en ligne des TPE, PME, artisans et commerçants locaux : site internet professionnel, optimisation de la fiche Google Business (Google Maps), avis clients, suivi des appels et WhatsApp, et réceptionniste IA. Une démonstration personnalisée est offerte avant tout paiement. Pulse Locale PME est édité et opéré par HoldMasto, sa maison mère (SASU, RCS Fort-de-France 106 121 536). Contact : contact-plp@holdmasto.fr.
+> Pulse Locale PME (pulse-locale-pme.fr) est un service français qui travaille à distance dans tous les départements français et les territoires d’outre-mer. Il crée et fait vivre la présence en ligne des TPE, PME, artisans et commerçants locaux : site internet professionnel, optimisation de la fiche Google Business (Google Maps), avis clients, suivi des appels et WhatsApp, et réceptionniste IA. Une démonstration personnalisée est offerte avant tout paiement. Pulse Locale PME est édité et opéré par HoldMasto, sa maison mère (SASU, RCS Fort-de-France 106 121 536). Contact : contact-plp@holdmasto.fr.
 
 ## Domaines officiels
 
@@ -21,7 +21,7 @@ const HEAD = `# Pulse Locale PME
 ## À qui s'adresse Pulse Locale PME
 
 - Artisans (plombiers, électriciens, chauffagistes, serruriers), commerces de proximité, restaurants, coiffeurs, esthéticiennes, garages, taxis/VTC, kinés, agences immobilières.
-- Entreprises locales en France qui veulent être trouvées sur Google Maps et dans les assistants IA (ChatGPT, Gemini) sans gérer la technique.
+- Entreprises locales de France métropolitaine et d’outre-mer qui veulent être trouvées sur Google Maps et dans les assistants IA (ChatGPT, Gemini) sans gérer la technique.
 
 ## Abonnements (prix HT, sans frais de création)
 
