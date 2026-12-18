@@ -802,6 +802,7 @@ async def scan_local_businesses(lat: float, lng: float, background_tasks: Backgr
                 "website": place.get("website", ""),
                 "types": place.get("types", []),
                 "formatted_phone_number": place.get("phone", ""),
+                "photos": place.get("photos", []),
             }
 
         photos_list = details.get("photos") or []
@@ -1120,6 +1121,8 @@ async def start_orchestration(business_id: str, background_tasks: BackgroundTask
                                potential_score=calculate_potential_score(details), status="processing")
                 new_db.add(biz)
 
+            if isinstance(details, dict) and "error" in details:
+                details = {}
             # Refresh only verified fields; missing API fields must never erase
             # the identity, category, photos or website saved during the scan.
             biz.name = verified_name
@@ -1132,6 +1135,11 @@ async def start_orchestration(business_id: str, background_tasks: BackgroundTask
             biz.category = details.get("types") or biz.category or []
             _refresh_scores(biz)
             new_db.commit()
+
+            # Phase -1 — Collecte des contenus publics (Facebook / Instagram) avant toute génération.
+            def _collect_log(msg):
+                log_buffers[bid]["entries"].append({"agent": "Collecteur", "message": msg, "type": "chat"})
+            await _collect_web_assets(new_db, biz, log=_collect_log)
 
             business_data = {
                 "name": biz.name, "address": biz.address, "rating": biz.rating,
@@ -1148,10 +1156,10 @@ async def start_orchestration(business_id: str, background_tasks: BackgroundTask
             manager = LocalPulseManager(business_data, log_queue=active_logs.get(bid))
             manager.log_buffer = log_buffers[bid]["entries"]  # attach polling buffer
 
-            # Discover social profiles linked by the official website. Apify photo
-            # candidates are saved for rights review, NEVER used as site images.
-            from backend.services.social_media_photos import discover_social_media
-            social_media = await asyncio.to_thread(discover_social_media, biz.website or "")
+            # Comptes et photos trouvés par la collecte (Phase -1) : les photos restent
+            # « à valider » par le client et ne sont JAMAIS utilisées avant son accord.
+            from backend.client_space_api import social_media_report
+            social_media = social_media_report(new_db, biz)
 
             # Phase 0 — Design brief FIRST (before investigation)
             design_brief = await asyncio.to_thread(manager.run_design_crew)
@@ -1210,6 +1218,44 @@ async def start_orchestration(business_id: str, background_tasks: BackgroundTask
 # ──────────────────────────────────────────────────────────────────────────────
 # PARTIAL REGENERATION
 # ──────────────────────────────────────────────────────────────────────────────
+
+WEB_ASSETS_MAX_AGE_DAYS = 30
+
+
+def _web_assets_fresh(biz) -> bool:
+    profile = biz.client_profile if isinstance(biz.client_profile, dict) else {}
+    at = (profile.get("web_collected") or {}).get("collected_at") or ""
+    try:
+        when = datetime.datetime.fromisoformat(at.rstrip("Z"))
+    except ValueError:
+        return False
+    return (datetime.datetime.utcnow() - when).days < WEB_ASSETS_MAX_AGE_DAYS
+
+
+async def _collect_web_assets(db, biz, log=print, force: bool = False) -> dict:
+    """Récupère logo, photos et carte sur Facebook / Instagram et les range dans les médias client.
+    Ne bloque jamais la génération : en cas d'échec, on continue avec les autres sources."""
+    if not force and _web_assets_fresh(biz):
+        return (biz.client_profile or {}).get("web_collected", {}).get("pending", {})
+    if not os.getenv("APIFY_TOKEN"):
+        log("ℹ️ APIFY_TOKEN absent : collecte Facebook / Instagram ignorée.")
+        return {}
+    try:
+        from backend.services.asset_collector import collect_assets
+        from backend.client_space_api import store_collected_assets
+        profile = biz.client_profile if isinstance(biz.client_profile, dict) else empty_profile(biz)
+        if not isinstance(biz.client_profile, dict):
+            biz.client_profile = profile
+        result = await asyncio.to_thread(collect_assets, biz.name, biz.address or "", biz.website or "",
+                                         profile.get("social") or {}, log)
+        stored = store_collected_assets(db, biz, result)
+        db.commit()
+        return stored
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        log(f"⚠️ Collecte web impossible ({e}) — on continue avec Google.")
+        return {}
+
 
 def _business_data_from_db(biz, details: dict) -> dict:
     public_base = (os.getenv("PUBLIC_BASE_URL") or os.getenv("FRONTEND_URL") or "https://pme-local-pulse.web.app").rstrip("/")
@@ -2645,8 +2691,8 @@ async def find_business_email(business_id: str, db: Session = Depends(get_db)):
                     "citations": details.get("citations") or [],
                 }
 
-            for provider in ("pappers", "perplexity"):
-                configured = keys_configured[provider]
+            for provider in ("pappers", "inpi", "perplexity"):
+                configured = True if provider == "inpi" else keys_configured[provider]  # INPI : API publique toujours dispo
                 used = provider in (enrichment.get("enrichment_source") or {})
                 diagnostics.append({
                     "source": provider,
@@ -2712,6 +2758,20 @@ async def find_business_email(business_id: str, db: Session = Depends(get_db)):
 # ──────────────────────────────────────────────────────────────────────────────
 # ENRICHISSEMENT CONTACT (Pappers + Perplexity)
 # ──────────────────────────────────────────────────────────────────────────────
+@app.post("/businesses/{business_id}/collect-assets")
+async def collect_business_assets(business_id: str, db: Session = Depends(get_db)):
+    """Relance la collecte Facebook / Instagram (logo, photos, carte) pour un commerce."""
+    b = db.query(Business).filter(Business.id == business_id).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Not found")
+    logs = []
+    stored = await _collect_web_assets(db, b, log=logs.append, force=True)
+    profile = b.client_profile if isinstance(b.client_profile, dict) else {}
+    web = profile.get("web_collected") or {}
+    return {"pending_for_client_approval": stored, "social": web.get("social", {}),
+            "social_verified": web.get("social_verified", {}), "menu_items": len(web.get("menu", [])), "logs": logs}
+
+
 @app.post("/businesses/{business_id}/enrich")
 async def enrich_business_contact(business_id: str, db: Session = Depends(get_db)):
     """
