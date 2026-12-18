@@ -20,9 +20,10 @@ from backend.services.agent_teams import BUILTIN_MANIFESTS, validate_manifest, f
 from backend.services.agent_prompts_v2 import build_system_prompt, validate_agent_output, repair_prompt
 from backend.services.client_onboarding import empty_profile, merge_profile, onboarding_progress, ensure_token, agent_business_context, agent_team_readiness
 from backend.services.auth import require_admin, warn_if_admin_token_missing
-from backend.models.database import engine, Base, get_db, Business, Plan, DesignPreset, CrmActivity, AgentTeam, BusinessAgentTeam, AgentTeamRun, AutomationZone, AutomationRun, BusinessVideo
+from backend.models.database import engine, Base, get_db, Business, Plan, DesignPreset, CrmActivity, AgentTeam, BusinessAgentTeam, AgentTeamRun, AutomationZone, AutomationRun, BusinessVideo, SessionLocal
 from dotenv import load_dotenv
 import os
+from html import escape as _html_escape
 import asyncio
 import json
 import re
@@ -51,15 +52,42 @@ except Exception:
 
 # Toutes les routes exigent ADMIN_API_TOKEN, sauf celles listées dans
 # backend/services/auth.py:PUBLIC_ROUTES (prospects, clients, Stripe, santé).
-app = FastAPI(title="Pulse Locale PME API", version="2.0.0", dependencies=[Depends(require_admin)])
+# Documentation interactive désactivée en production (ENABLE_API_DOCS=1 pour l'activer en local).
+_DOCS = os.getenv("ENABLE_API_DOCS") == "1"
+app = FastAPI(title="Pulse Locale PME API", version="2.0.0", dependencies=[Depends(require_admin)],
+              docs_url="/docs" if _DOCS else None, redoc_url="/redoc" if _DOCS else None,
+              openapi_url="/openapi.json" if _DOCS else None)
 
+# CORS : uniquement nos domaines (l'authentification passe par des en-têtes, jamais par cookie).
+CORS_ORIGINS = [
+    "https://pulse-locale-pme.fr", "https://www.pulse-locale-pme.fr",
+    "https://pulse-locale-pme.info", "https://pulse-locale-pme.store",
+    "https://pme-local-pulse.web.app", "https://pme-local-pulse.firebaseapp.com",
+    "http://localhost:5173", "http://localhost:3000",
+] + [o.strip() for o in os.getenv("EXTRA_CORS_ORIGINS", "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """En-têtes de sécurité sur toutes les réponses ; aperçus de sites isolés (origine opaque)."""
+    from backend.services.web_security import FRAMEABLE_PREFIXES, SANDBOX_CSP, SECURITY_HEADERS
+    response = await call_next(request)
+    path = request.url.path
+    for k, v in SECURITY_HEADERS.items():
+        response.headers.setdefault(k, v)
+    if path.startswith(FRAMEABLE_PREFIXES):
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    if path.startswith("/preview/"):
+        # Le HTML généré (avec scripts) ne peut pas lire le stockage du cockpit ni de l'espace client.
+        response.headers["Content-Security-Policy"] = SANDBOX_CSP
+    return response
 
 from backend.client_space_api import router as client_space_router  # noqa: E402
 
@@ -87,9 +115,9 @@ for _route in lead_router.routes:
 # STARTUP
 # ──────────────────────────────────────────────────────────────────────────────
 
-@app.on_event("startup")
-async def startup_event():
-    warn_if_admin_token_missing()
+def run_migrations() -> None:
+    """Crée les tables manquantes et ajoute les colonnes récentes (idempotent). Utilisé au
+    démarrage de l'API et par la suite de tests."""
     Base.metadata.create_all(bind=engine)
 
     # SQLite migrations — add new columns to existing tables
@@ -100,6 +128,7 @@ async def startup_event():
             "site_config": "TEXT",
             "plan_tier": "TEXT DEFAULT 'free'",
             "subscription_status": "TEXT DEFAULT 'inactive'",
+            "do_not_contact": "INTEGER DEFAULT 0",
             "mrr_value": "REAL DEFAULT 0",
             "client_signed_at": "TEXT",
             "custom_domain": "TEXT",
@@ -170,6 +199,10 @@ async def startup_event():
             "notes": "TEXT",
             "next_call_at": "TIMESTAMP",
             "updated_at": "TIMESTAMP",
+            "kind": "TEXT",
+            "site": "TEXT",
+            "request_id": "TEXT",
+            "dedupe_key": "TEXT",
         },
         "automation_runs": {
             "current_business_id": "TEXT",
@@ -211,6 +244,12 @@ async def startup_event():
                 print(f"Migration {table}: {e}")
     except Exception as e:
         print(f"Migration skipped: {e}")
+
+
+@app.on_event("startup")
+async def startup_event():
+    warn_if_admin_token_missing()
+    run_migrations()
 
     # Seed default plans and design presets
     from backend.admin_seed import seed_if_empty
@@ -294,7 +333,34 @@ async def startup_event():
         except Exception as e:
             print(f"Monthly report scheduler warning: {e}")
 
+    # File d'emails : relance des envois en attente / en échec toutes les 5 min, purge RGPD quotidienne.
+    if os.getenv("EMAIL_OUTBOX_LOOP", "true").lower() == "true":
+        asyncio.get_event_loop().create_task(_email_outbox_loop())
+
     print("✅ Local-Pulse Backend v2 Ready")
+
+
+async def _email_outbox_loop(interval: int = 300):
+    from backend.services import email_service as es
+    last_purge = None
+    while True:
+        try:
+            stats = await asyncio.to_thread(es.dispatch_in_new_session)
+            if stats and any(stats.values()):
+                print(f"[EMAIL] relance de la file : {stats}")
+            today = datetime.date.today()
+            if last_purge != today:
+                db = SessionLocal()
+                try:
+                    es.purge_outbox(db, days=int(os.getenv("EMAIL_OUTBOX_RETENTION_DAYS", "90")))
+                    from backend.lead_api import purge_old_leads
+                    purge_old_leads(db)
+                finally:
+                    db.close()
+                last_purge = today
+        except Exception as exc:
+            print(f"[EMAIL] boucle de relance : {type(exc).__name__}")
+        await asyncio.sleep(interval)
 
 
 
@@ -376,24 +442,66 @@ async def get_admin_status():
         }
     }
 
+_PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"}
+_PHOTO_MAX_BYTES = 10 * 1024 * 1024
+_photo_limiter = None
+
+
 @app.get("/photo")
-async def photo_proxy(url: str):
-    """Relais de photos (Places, Unsplash, Fal). Hôtes validés exactement ; clé Google ajoutée côté serveur."""
+async def photo_proxy(url: str, request: Request):
+    """Relais de photos (Places, Unsplash, Fal). Hôtes validés exactement ; clé Google ajoutée côté serveur.
+
+    Sécurité : seules des images matricielles sont renvoyées (jamais HTML ni SVG), avec nosniff et une
+    CSP qui interdit tout script ; redirections suivies uniquement vers des hôtes d'images connus ;
+    taille plafonnée ; débit limité par IP (coût de l'API Places et disponibilité de l'instance).
+    """
+    global _photo_limiter
     import requests as req_lib
-    from backend.services.photo_proxy import strip_api_key, validate_photo_url, upstream_headers
+    from backend.services.photo_proxy import strip_api_key, upstream_headers, validate_photo_url, validate_redirect_url
+    from backend.services.web_security import RateLimiter, client_ip
+    if _photo_limiter is None:
+        _photo_limiter = RateLimiter(max_hits=120, window_s=60)
+    if _photo_limiter.hit(client_ip(request)):
+        raise HTTPException(status_code=429, detail="Trop de requêtes.")
     url = strip_api_key(url)
     allowed, reason = validate_photo_url(url)
     if not allowed:
         raise HTTPException(status_code=403, detail=f"URL non autorisée ({reason})")
+
+    def fetch():
+        current = url
+        for _ in range(4):
+            r = req_lib.get(current, headers=upstream_headers(current) if current == url else {},
+                            timeout=10, allow_redirects=False, stream=True)
+            if r.status_code in (301, 302, 303, 307, 308):
+                nxt = r.headers.get("location", "")
+                r.close()
+                if not validate_redirect_url(nxt):
+                    raise HTTPException(status_code=502, detail="Redirection amont non autorisée")
+                current = nxt
+                continue
+            ct = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+            if r.status_code != 200 or ct not in _PHOTO_TYPES:
+                r.close()
+                raise HTTPException(status_code=502, detail="Réponse amont non autorisée")
+            body = r.raw.read(_PHOTO_MAX_BYTES + 1, decode_content=True)
+            r.close()
+            if len(body) > _PHOTO_MAX_BYTES:
+                raise HTTPException(status_code=502, detail="Image trop lourde")
+            return body, ct
+        raise HTTPException(status_code=502, detail="Trop de redirections")
+
     try:
-        headers = upstream_headers(url)
-        r = await asyncio.to_thread(lambda: req_lib.get(url, headers=headers, timeout=10, allow_redirects=True))
-        ct = r.headers.get("content-type", "image/jpeg")
-        return Response(content=r.content, media_type=ct,
-                        headers={"Cache-Control": "public, max-age=86400",
-                                 "Access-Control-Allow-Origin": "*"})
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+        content, ct = await asyncio.to_thread(fetch)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=502, detail="Image indisponible")
+    return Response(content=content, media_type=ct,
+                    headers={"Cache-Control": "public, max-age=86400",
+                             "Access-Control-Allow-Origin": "*",
+                             "X-Content-Type-Options": "nosniff",
+                             "Content-Security-Policy": "default-src 'none'; sandbox"})
 
 @app.get("/geocode")
 async def geocode_address(address: str):
@@ -650,10 +758,10 @@ async def scan_local_businesses(lat: float, lng: float, background_tasks: Backgr
     # which could make the scan look broken on mobile. Fetch them concurrently
     # and keep a fast fallback when a detail request fails.
     details_by_id = {}
-    if not using_apify and isinstance(results, list) and results:
+    if isinstance(results, list) and results:
         async def _fetch_place_details(place):
             place_id = (place or {}).get("place_id")
-            if not place_id:
+            if not place_id or str(place_id).startswith("apify_"):
                 return None, {}
             try:
                 details = await asyncio.wait_for(
@@ -686,12 +794,16 @@ async def scan_local_businesses(lat: float, lng: float, background_tasks: Backgr
             skipped_invalid += 1
             continue
 
-        # For Apify results, website is already in the place dict; skip a second API call
-        if using_apify:
-            details = {"website": place.get("website", ""), "types": place.get("types", []),
-                       "photos": place.get("photos", [])}
-        else:
-            details = details_by_id.get(place_id, {})
+        # Apify may provide a real Google Place ID. Enrich it through Google
+        # Details; synthetic Apify IDs retain only the source's known fields.
+        details = details_by_id.get(place_id, {})
+        if not details:
+            details = {
+                "website": place.get("website", ""),
+                "types": place.get("types", []),
+                "formatted_phone_number": place.get("phone", ""),
+                "photos": place.get("photos", []),
+            }
 
         photos_list = details.get("photos") or []
         score_data = {
@@ -738,6 +850,9 @@ async def scan_local_businesses(lat: float, lng: float, background_tasks: Backgr
             b.opportunity_score = opportunity["score"]
             b.opportunity_breakdown = opportunity
             b.website = details.get("website") or place.get("website") or b.website
+            b.rating = place.get("rating") if place.get("rating") is not None else b.rating
+            b.user_ratings_total = place.get("user_ratings_total") if place.get("user_ratings_total") is not None else b.user_ratings_total
+            b.address = place.get("vicinity") or b.address
             b.business_phone = score_data.get("business_phone") or b.business_phone
             b.photos = photos_list or b.photos
             b.category = score_data.get("category") or b.category
@@ -872,7 +987,12 @@ async def public_onboarding(token: str, db: Session = Depends(get_db)):
 async def public_update_onboarding(token: str, data: dict, db: Session = Depends(get_db)):
     b = db.query(Business).filter(Business.onboarding_token == token).first()
     if not b: raise HTTPException(status_code=404, detail="Lien d'onboarding invalide")
-    profile = merge_profile(b, data.get("profile") or data, source="client_onboarding")
+    from backend.services.client_onboarding import sanitize_profile_input
+    try:
+        incoming = sanitize_profile_input(data.get("profile") or data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    profile = merge_profile(b, incoming, source="client_onboarding")
     b.client_profile = profile
     flag_modified(b, "client_profile")  # merge_profile modifie le dict en place
     progress = onboarding_progress(profile, b.plan_tier or "starter")
@@ -943,6 +1063,17 @@ async def audit_business_site(business_id: str, db: Session = Depends(get_db)):
 # ORCHESTRATION & DEPLOY
 # ──────────────────────────────────────────────────────────────────────────────
 
+
+@app.get("/businesses/{business_id}/social-media")
+async def get_business_social_media(business_id: str, db: Session = Depends(get_db)):
+    """Accounts linked by the official website and unapproved Apify photo candidates."""
+    b = db.query(Business).filter(Business.id == business_id).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Not found")
+    from backend.services.social_media_photos import discover_social_media
+    result = await asyncio.to_thread(discover_social_media, b.website or "")
+    return {"business_id": b.id, "business_name": b.name, **result}
+
 @app.post("/orchestrate/{business_id}")
 async def start_orchestration(business_id: str, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     b = db.query(Business).filter(Business.id == business_id).first()
@@ -961,25 +1092,47 @@ async def start_orchestration(business_id: str, background_tasks: BackgroundTask
         try:
             biz = new_db.query(Business).filter(Business.id == bid).first()
             maps_service = GoogleMapsService()
+            if bid.startswith("apify_"):
+                raise ValueError(
+                    "Cette fiche Apify n'a pas d'identifiant Google Places vérifiable. "
+                    "Impossible de générer un site fiable : sélectionner une fiche Google "
+                    "ou enrichir l'établissement avant de continuer."
+                )
             details = maps_service.get_business_details(bid)
-
+            if not isinstance(details, dict) or details.get("error"):
+                raise ValueError(
+                    "Impossible de vérifier la fiche Google de ce commerce : "
+                    + str(details.get("error", "réponse invalide") if isinstance(details, dict) else "réponse invalide")
+                )
+            # Never generate a site for an unidentified business. In particular,
+            # an Apify synthetic ID cannot be passed to the Google Places API.
+            verified_name = (details.get("name") or "").strip()
+            if not verified_name:
+                raise ValueError("Fiche établissement non identifiée : génération annulée.")
+            if biz and biz.name and biz.name.strip().casefold() != verified_name.casefold():
+                raise ValueError(
+                    "La fiche Google ne correspond pas au commerce sélectionné : "
+                    "génération annulée pour éviter un site hors sujet."
+                )
             if not biz:
-                biz = Business(id=bid, name=details.get("name", "Commerce"),
+                biz = Business(id=bid, name=verified_name,
                                address=details.get("formatted_address", ""),
                                rating=details.get("rating", 0.0),
                                potential_score=calculate_potential_score(details), status="processing")
                 new_db.add(biz)
 
-            # Toujours rafraîchir photos/website/category, que le business soit
-            # nouveau ou existant — sinon "types" reste vide au 1er passage et
-            # _detect_sector() retombe systématiquement sur "generic".
             if isinstance(details, dict) and "error" in details:
                 details = {}
-            # « or biz.x » : un lookup vide (scan Apify, quota) ne doit pas effacer les photos connues.
-            biz.photos = details.get("photos", []) or biz.photos or []
+            # Refresh only verified fields; missing API fields must never erase
+            # the identity, category, photos or website saved during the scan.
+            biz.name = verified_name
+            biz.address = details.get("formatted_address") or biz.address
+            biz.rating = details.get("rating") if details.get("rating") is not None else biz.rating
+            biz.user_ratings_total = details.get("user_ratings_total") if details.get("user_ratings_total") is not None else biz.user_ratings_total
+            biz.photos = details.get("photos") or biz.photos or []
             biz.website = details.get("website") or biz.website
             biz.business_phone = details.get("formatted_phone_number") or biz.business_phone
-            biz.category = details.get("types", []) or biz.category or []
+            biz.category = details.get("types") or biz.category or []
             _refresh_scores(biz)
             new_db.commit()
 
@@ -990,18 +1143,23 @@ async def start_orchestration(business_id: str, background_tasks: BackgroundTask
 
             business_data = {
                 "name": biz.name, "address": biz.address, "rating": biz.rating,
-                "phone": details.get("formatted_phone_number", ""),
-                "user_ratings_total": details.get("user_ratings_total", 0),
+                "phone": biz.business_phone or "",
+                "user_ratings_total": biz.user_ratings_total or 0,
                 "business_id": bid, "types": biz.category or [],
                 "photos": biz.photos or [],
                 "reviews": details.get("reviews", []),
-                "website": details.get("website", ""),
+                "website": biz.website or "",
                 # Infos et médias déposés par le client dans son espace : prioritaires à la génération.
                 "client_profile": biz.client_profile if isinstance(biz.client_profile, dict) else {},
                 "owner_first_name": biz.owner_first_name or "",
             }
             manager = LocalPulseManager(business_data, log_queue=active_logs.get(bid))
             manager.log_buffer = log_buffers[bid]["entries"]  # attach polling buffer
+
+            # Discover social profiles linked by the official website. Apify photo
+            # candidates are saved for rights review, NEVER used as site images.
+            from backend.services.social_media_photos import discover_social_media
+            social_media = await asyncio.to_thread(discover_social_media, biz.website or "")
 
             # Phase 0 — Design brief FIRST (before investigation)
             design_brief = await asyncio.to_thread(manager.run_design_crew)
@@ -1010,7 +1168,10 @@ async def start_orchestration(business_id: str, background_tasks: BackgroundTask
 
             # Phase 1 — Investigation + Copywriting + Photos
             prep_result = await asyncio.to_thread(manager.run_prep_crew)
-            biz.generated_copy = {k: prep_result.get(k, "") for k in ["report", "copywriting", "ai_photos", "design"]}
+            biz.generated_copy = {
+                **{k: prep_result.get(k, "") for k in ["report", "copywriting", "ai_photos", "design"]},
+                "social_media": social_media,
+            }
             new_db.commit()
 
             build_result = await asyncio.to_thread(manager.run_build_crew, prep_result)
@@ -1150,6 +1311,8 @@ async def regenerate_email(business_id: str, db: Session = Depends(get_db)):
         "report": copy_data.get("report", ""),
         "copywriting": copy_data.get("copywriting", ""),
     }
+    if getattr(b, "do_not_contact", False):
+        raise HTTPException(status_code=409, detail="Ce commerce a demandé à ne plus être contacté (opposition à la prospection).")
     email_text = await asyncio.to_thread(manager.run_email_only, prep_data)
 
     copy_data["email"] = email_text
@@ -2038,7 +2201,7 @@ def _create_stripe_checkout(business: Business, plan: str, billing: str = "month
     _stripe.api_key = secret
     frontend_url = (os.environ.get("FRONTEND_URL") or "https://pme-local-pulse.web.app").rstrip("/")
     preview_url = business.deployment_url or f"{frontend_url}/demo/{urllib.parse.quote(str(business.id), safe='')}"
-    onboarding_token = ensure_token(business)
+    ensure_token(business)
 
     plan_info = PLAN_CATALOG[plan]
     included_preview = " · ".join(plan_info["features"][:4])
@@ -2061,7 +2224,9 @@ def _create_stripe_checkout(business: Business, plan: str, billing: str = "month
         }],
         metadata={"business_id": str(business.id), "plan": plan, "billing": billing},
         subscription_data={"metadata": {"business_id": str(business.id), "plan": plan, "billing": billing}},
-        success_url=f"{frontend_url}/espace/?payment=success&t={onboarding_token}",
+        # Aucun jeton permanent dans l'URL : l'espace échange l'identifiant de session Stripe
+        # (usage unique, paiement vérifié côté serveur) contre une session client.
+        success_url=f"{frontend_url}/espace/?payment=success&cs={{CHECKOUT_SESSION_ID}}",
         cancel_url=preview_url,
     )
     return session
@@ -2092,8 +2257,32 @@ async def buy_plan(business_id: str, plan: str, billing: str = "monthly", db: Se
     return RedirectResponse(url=session.url, status_code=303)
 
 
+def _queue_order_emails(db: Session, session: dict, background: BackgroundTasks) -> list:
+    """Confirmation client + notification commandes@ pour une session Checkout PAYÉE (idempotent)."""
+    from backend.services import email_service as es
+    if session.get("payment_status") != "paid" or not session.get("id"):
+        return []
+    meta = session.get("metadata") or {}
+    details = session.get("customer_details") or {}
+    plan = PLAN_CATALOG.get(meta.get("plan") or "")
+    product = f"Pulse Locale PME {plan['name']}" if plan else (meta.get("product") or "Commande Pulse Locale PME")
+    if meta.get("billing") == "annual":
+        product += " (annuel)"
+    rows = es.send_order_confirmation(db, {
+        "event_ref": session["id"], "order_ref": f"CMD-{session['id'][-10:].upper()}",
+        "email": details.get("email") or session.get("customer_email"), "name": details.get("name") or "",
+        "product": product, "amount_cents": int(session.get("amount_total") or 0),
+        "currency": session.get("currency") or "eur", "business_id": meta.get("business_id"),
+    })
+    db.commit()
+    ids = [r.id for r in rows if r is not None and r.status == "pending"]
+    if ids:
+        background.add_task(es.dispatch_in_new_session, ids)
+    return rows
+
+
 @app.post("/webhook/stripe")
-async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
+async def stripe_webhook(request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     import stripe as _stripe
     _stripe.api_key = os.environ.get("STRIPE_SECRET_KEY", "")
     webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
@@ -2129,6 +2318,11 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
                 _sync_business_agent_teams(db, b, plan)
                 db.commit()
 
+    # Emails de commande : uniquement pour un événement Stripe authentifié (signature vérifiée
+    # ci-dessus) ET un paiement confirmé. Jamais sur la simple visite de la page de retour.
+    if event["type"] in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        _queue_order_emails(db, event["data"]["object"], background)
+
     elif event["type"] == "customer.subscription.deleted":
         sub = event["data"]["object"]
         customer_id = sub.get("customer")
@@ -2145,6 +2339,25 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
     return {"status": "ok"}
 
 
+@app.get("/prospects/stop/{business_id}")
+async def prospect_opt_out(business_id: str, s: str = "", db: Session = Depends(get_db)):
+    """Lien de désinscription des emails de prospection (signé) : le commerce ne sera plus contacté."""
+    from backend.services.prospect_optout import verify_opt_out
+    page = ("<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='robots' content='noindex'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'><title>Pulse Locale PME</title></head>"
+            "<body style='font-family:system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 20px;color:#1e293b'>"
+            "<h1 style='font-size:24px'>{title}</h1><p>{text}</p></body></html>")
+    b = db.query(Business).filter(Business.id == business_id).first()
+    if not b or not verify_opt_out(business_id, s):
+        return HTMLResponse(page.format(title="Lien invalide", text="Ce lien de désinscription n'est pas valide. "
+                                         "Répondez « STOP » à notre email, ou écrivez à contact-plp@holdmasto.fr."), status_code=400)
+    b.do_not_contact = True
+    db.commit()
+    return HTMLResponse(page.format(title="C'est noté.",
+                                    text=f"{_html_escape(b.name or 'Votre établissement')} ne recevra plus de message de prospection "
+                                         "de la part de Pulse Locale PME (HoldMasto). Pour toute question : contact-plp@holdmasto.fr."))
+
+
 @app.get("/demo/{business_id}")
 async def demo_page(business_id: str, db: Session = Depends(get_db)):
     """Public demo page that wraps the generated site in a branded iframe."""
@@ -2153,7 +2366,8 @@ async def demo_page(business_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Not found")
 
     plan_prices = {slug: plan["price"] for slug, plan in PLAN_CATALOG.items()}
-    cta_price = plan_prices.get(b.plan_tier, PLAN_CATALOG["starter"]["price"]) if b.plan_tier != "free" else PLAN_CATALOG["starter"]["price"]
+    cta_plan = b.plan_tier if b.plan_tier in PLAN_CATALOG else "starter"
+    cta_price = plan_prices.get(cta_plan, PLAN_CATALOG["starter"]["price"])
 
     if not b.generated_html:
         content = """<!DOCTYPE html>
@@ -2172,7 +2386,7 @@ async def demo_page(business_id: str, db: Session = Depends(get_db)):
   <p>Le site de <strong style="color:#e2e8f0">{name}</strong> est en cours de génération.</p>
   <p style="font-size:.875rem">Revenez dans quelques instants.</p>
 </body>
-</html>""".format(name=b.name)
+</html>""".format(name=_html_escape(b.name or ""))
         return HTMLResponse(content=content)
 
     html = """<!DOCTYPE html>
@@ -2223,11 +2437,12 @@ async def demo_page(business_id: str, db: Session = Depends(get_db)):
 
   <iframe src="/preview/{business_id}" title="Aperçu du site de {name}"></iframe>
 
-  <a href="/pricing?business_id={business_id}" class="cta">
+  <a href="/buy/{business_id}/{plan}" class="cta">
     Obtenir ce site <span class="arrow">→</span> {price} € HT/mois
   </a>
 </body>
-</html>""".format(name=b.name, business_id=business_id, price=cta_price)
+</html>""".format(name=_html_escape(b.name or ""), business_id=urllib.parse.quote(str(business_id), safe=""),
+                  plan=cta_plan, price=cta_price)
 
     return HTMLResponse(content=html)
 

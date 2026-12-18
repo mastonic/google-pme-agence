@@ -1,51 +1,375 @@
 {
   "hosting": {
     "public": "landing-site/out",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
     "headers": [
       {
         "source": "**/*.@(js|css|woff2|woff|ttf|eot)",
-        "headers": [{ "key": "Cache-Control", "value": "max-age=31536000, immutable" }]
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "max-age=31536000, immutable"
+          }
+        ]
+      },
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "strict-origin-when-cross-origin"
+          },
+          {
+            "key": "Strict-Transport-Security",
+            "value": "max-age=63072000; includeSubDomains"
+          },
+          {
+            "key": "Permissions-Policy",
+            "value": "camera=(), microphone=(), geolocation=(), payment=()"
+          }
+        ]
+      },
+      {
+        "source": "/app/**",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'none'"
+          }
+        ]
+      },
+      {
+        "source": "/espace/**",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "SAMEORIGIN"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'self'"
+          }
+        ]
+      },
+      {
+        "source": "/app",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'none'"
+          }
+        ]
+      },
+      {
+        "source": "/espace",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "SAMEORIGIN"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'self'"
+          }
+        ]
       }
     ],
     "rewrites": [
-      { "source": "/scan",           "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/scan/**",        "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/businesses",     "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/businesses/**",  "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/orchestrate/**", "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/deploy/**",      "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/buy/**",         "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/demo/**",        "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/presentation/**", "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/create-checkout-session", "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/leads",         "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/webhook/stripe", "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/stream/**",      "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/preview/**",     "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/sites/**",       "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/admin/**",       "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/agent-teams",    "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/agent-teams/**", "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/automation/**",  "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/client/**",     "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/integrations/**", "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/client-requests/**", "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/pricing-page",   "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/photo",          "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/geocode",        "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/geocode/**",     "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/status",         "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/crm",            "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/crm/**",         "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/monitor",        "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/monitor/**",     "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/scheduler",      "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/scheduler/**",   "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/recalculate-scores", "run": { "serviceId": "local-pulse-api", "region": "europe-west1" } },
-      { "source": "/espace",         "destination": "/espace/index.html" },
-      { "source": "/app",            "destination": "/app/index.html" },
-      { "source": "/app/**",         "destination": "/app/index.html" }
+      {
+        "source": "/scan",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/scan/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/businesses",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/businesses/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/orchestrate/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/deploy/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/buy/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/demo/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/prospects/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/presentation/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/create-checkout-session",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/leads",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/webhook/stripe",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/stream/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/preview/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/sites/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/admin/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/agent-teams",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/agent-teams/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/automation/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/client/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/integrations/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/client-requests/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/pricing-page",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/photo",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/geocode",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/geocode/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/status",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/crm",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/crm/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/monitor",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/monitor/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/scheduler",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/scheduler/**",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/recalculate-scores",
+        "run": {
+          "serviceId": "local-pulse-api",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/espace",
+        "destination": "/espace/index.html"
+      },
+      {
+        "source": "/app",
+        "destination": "/app/index.html"
+      },
+      {
+        "source": "/app/**",
+        "destination": "/app/index.html"
+      }
+    ],
+    "redirects": [
+      {
+        "regex": "^/info/?$",
+        "destination": "https://pulse-locale-pme.info/info/",
+        "type": 301
+      },
+      {
+        "regex": "^/info/(?P<rest>.+)$",
+        "destination": "https://pulse-locale-pme.info/info/:rest",
+        "type": 301
+      },
+      {
+        "regex": "^/store/?$",
+        "destination": "https://pulse-locale-pme.store/store/",
+        "type": 301
+      },
+      {
+        "regex": "^/store/(?P<rest>.+)$",
+        "destination": "https://pulse-locale-pme.store/store/:rest",
+        "type": 301
+      }
     ]
   }
 }
