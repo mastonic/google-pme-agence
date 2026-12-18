@@ -14,8 +14,7 @@ type Variant = 'main' | 'store' | 'info'
 const NAV: Record<Variant, [string, string][]> = {
   main: [
     ['/#offres', 'Offres'],
-    ['/agence-seo-local-yvelines/', 'Yvelines'],
-    ['/agence-seo-local-eure-et-loir/', 'Eure-et-Loir'],
+    ['/zones/', 'Zones desservies'],
     ['/methode/', 'Méthode'],
     ['/info/', 'Ressources'],
   ],
@@ -82,9 +81,10 @@ export function SubShell({ variant, children }: { variant: Variant; children: Re
           </div>
           <nav className="stack" aria-label="Zones desservies">
             <strong>Zones desservies</strong>
-            <a href={siteHref('/agence-seo-local-yvelines/')}>Yvelines (78)</a>
+            <a href={siteHref('/zones/')}>France métropolitaine et outre-mer</a>
+            <a href={siteHref('/agence-seo-local-yvelines/')}>Guide local : Yvelines (78)</a>
             <a href={siteHref('/zones/yvelines/versailles/')}>Versailles</a>
-            <a href={siteHref('/agence-seo-local-eure-et-loir/')}>Eure-et-Loir (28)</a>
+            <a href={siteHref('/agence-seo-local-eure-et-loir/')}>Guide local : Eure-et-Loir (28)</a>
             <a href={siteHref('/zones/eure-et-loir/chartres/')}>Chartres</a>
             <a href={siteHref('/methode/')}>Notre méthode</a>
           </nav>

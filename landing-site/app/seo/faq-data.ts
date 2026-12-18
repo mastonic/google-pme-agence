@@ -37,8 +37,8 @@ export const FAQS: [string, string][] = [
     'Revendiquez votre fiche Google Business Profile, choisissez la catégorie la plus précise, déclarez une zone d’intervention réaliste si vous vous déplacez, ajoutez vos services, des photos récentes et des horaires exacts, et demandez un avis à chaque client satisfait. Google classe les résultats locaux selon la pertinence, la distance et la notoriété. Notre page Yvelines détaille la démarche commune par commune.',
   ],
   [
-    'Peut-on travailler avec Pulse Locale PME depuis Chartres ?',
-    'Oui. Tout se fait à distance : échanges par téléphone ou formulaire, validation des contenus et suivi depuis votre espace client. Nous accompagnons les entreprises d’Eure-et-Loir comme celles des Yvelines, sans déplacement nécessaire.',
+    'Intervenez-vous partout en France et en outre-mer ?',
+    'Oui. Tout se fait à distance : échanges par téléphone ou formulaire, validation des contenus et suivi depuis votre espace client. Nous accompagnons les entreprises de tous les départements français et des territoires d’outre-mer, sans déplacement nécessaire.',
   ],
   [
     'Combien de temps faut-il pour être référencé ?',

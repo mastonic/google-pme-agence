@@ -7,7 +7,7 @@ import { SceneAnalyse, SceneCalm, SceneDemo, SceneMaps, SceneRun, SceneSite, Sce
 import './landing.css'
 import { JsonLd } from './components/JsonLd'
 import { FAQS } from './seo/faq-data'
-import { ORG_ID, abs, faqPage } from './seo/seo'
+import { ORG_ID, SERVICE_AREAS, abs, faqPage } from './seo/seo'
 
 import { CONTACT_EMAIL } from './components/contact'
 import { siteHref } from './seo/domains'
@@ -93,11 +93,7 @@ export default function Home() {
             serviceType: 'Création de site internet et référencement local',
             description: 'Site vitrine professionnel, optimisation de la fiche Google Business, SEO local, suivi des appels et WhatsApp, réceptionniste IA. Démo gratuite avant paiement.',
             provider: { '@id': ORG_ID },
-            areaServed: [
-              { '@type': 'AdministrativeArea', name: 'Yvelines (78)', url: abs('/agence-seo-local-yvelines/') },
-              { '@type': 'AdministrativeArea', name: 'Eure-et-Loir (28)', url: abs('/agence-seo-local-eure-et-loir/') },
-              { '@type': 'Country', name: 'France' },
-            ],
+            areaServed: SERVICE_AREAS,
             audience: { '@type': 'BusinessAudience', audienceType: 'TPE, PME, artisans et commerçants' },
             hasOfferCatalog: {
               '@type': 'OfferCatalog',
@@ -142,12 +138,13 @@ export default function Home() {
           <div className="hero-copy">
             <span className="pill" data-reveal="0">
               <span className="dot pulse" />
-              Yvelines (78) · Eure-et-Loir (28)
+              France métropolitaine et outre-mer
             </span>
-            <h1>Plus de clients locaux dans les Yvelines et l’Eure-et-Loir</h1>
+            <h1>Plus de clients près de chez vous, où que vous soyez en France</h1>
             <p className="hero-lead">
-              Pulse Locale PME accompagne les artisans, commerçants et petites entreprises des Yvelines et de l’Eure-et-Loir
-              dans leur visibilité sur Google, leur site internet et l’automatisation de leurs demandes clients. Vous voyez
+              Pulse Locale PME accompagne les artisans, commerçants et petites entreprises de tous les départements français
+              et des territoires d’outre-mer (DOM-TOM). On vous aide à être trouvé sur Google, à créer votre site internet
+              et à gérer vos demandes clients. Vous voyez
               une démo de votre futur site avant de payer quoi que ce soit.
             </p>
             <div className="hero-ctas" data-reveal="240">
@@ -370,10 +367,10 @@ export default function Home() {
         <section id="zones" className="wrap zones" aria-labelledby="zones-title">
           <div className="section-head" style={{ maxWidth: 720 }} data-reveal="0">
             <span className="eyebrow">Zones desservies</span>
-            <h2 id="zones-title" className="h2">Yvelines et Eure-et-Loir&nbsp;: une page par secteur.</h2>
+            <h2 id="zones-title" className="h2">Tous les départements français et l’outre-mer</h2>
             <p className="zones-lead">
-              Vos clients cherchent par commune. Nos pages locales détaillent les communes desservies, les recherches
-              typiques et nos tarifs, identiques partout. L’accompagnement se fait à distance, partout en France.
+              L’accompagnement se fait à distance, en métropole comme en outre-mer. Nos guides des Yvelines et de
+              l’Eure-et-Loir sont des exemples de notre travail local, pas une limite à notre zone d’intervention.
             </p>
           </div>
           <div className="grid-280">
@@ -468,8 +465,8 @@ export default function Home() {
             <a href={siteHref('/info/guide-gratuit/')}>Guide : les 10 erreurs Google</a>
             <a href={siteHref('/info/guides/')}>Guides par métier</a>
             <a href={siteHref('/zones/')}>Zones desservies</a>
-            <a href={siteHref('/agence-seo-local-yvelines/')}>Yvelines (78)</a>
-            <a href={siteHref('/agence-seo-local-eure-et-loir/')}>Eure-et-Loir (28)</a>
+            <a href={siteHref('/agence-seo-local-yvelines/')}>Guide local : Yvelines (78)</a>
+            <a href={siteHref('/agence-seo-local-eure-et-loir/')}>Guide local : Eure-et-Loir (28)</a>
             <a href={siteHref('/info/auteur/ludovic-rigah/')}>Ludovic Rigah, fondateur</a>
           </nav>
           <nav className="stack" aria-label="Informations légales">

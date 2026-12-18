@@ -11,9 +11,9 @@ import '@fontsource/montserrat/800.css'
 import './globals.css'
 import { SITE_URL, pageMeta } from './seo/seo'
 
-const TITLE = 'Pulse Locale PME | Sites web, SEO local et IA dans le 78 et le 28'
+const TITLE = 'Pulse Locale PME | Sites web, SEO local et IA en France et outre-mer'
 const DESCRIPTION =
-  "Site internet, fiche Google, SEO local et réceptionniste IA pour artisans, commerçants et TPE des Yvelines et d’Eure-et-Loir. Démo gratuite, dès 49 € HT/mois."
+  "Site internet, fiche Google, SEO local et réceptionniste IA pour artisans, commerçants et TPE de métropole et d’outre-mer. Démo gratuite, dès 49 € HT/mois."
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
