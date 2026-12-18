@@ -1156,10 +1156,10 @@ async def start_orchestration(business_id: str, background_tasks: BackgroundTask
             manager = LocalPulseManager(business_data, log_queue=active_logs.get(bid))
             manager.log_buffer = log_buffers[bid]["entries"]  # attach polling buffer
 
-            # Discover social profiles linked by the official website. Apify photo
-            # candidates are saved for rights review, NEVER used as site images.
-            from backend.services.social_media_photos import discover_social_media
-            social_media = await asyncio.to_thread(discover_social_media, biz.website or "")
+            # Comptes et photos trouvés par la collecte (Phase -1) : les photos restent
+            # « à valider » par le client et ne sont JAMAIS utilisées avant son accord.
+            from backend.client_space_api import social_media_report
+            social_media = social_media_report(new_db, biz)
 
             # Phase 0 — Design brief FIRST (before investigation)
             design_brief = await asyncio.to_thread(manager.run_design_crew)
@@ -1236,7 +1236,7 @@ async def _collect_web_assets(db, biz, log=print, force: bool = False) -> dict:
     """Récupère logo, photos et carte sur Facebook / Instagram et les range dans les médias client.
     Ne bloque jamais la génération : en cas d'échec, on continue avec les autres sources."""
     if not force and _web_assets_fresh(biz):
-        return (biz.client_profile or {}).get("web_collected", {}).get("stored", {})
+        return (biz.client_profile or {}).get("web_collected", {}).get("pending", {})
     if not os.getenv("APIFY_TOKEN"):
         log("ℹ️ APIFY_TOKEN absent : collecte Facebook / Instagram ignorée.")
         return {}
@@ -2768,7 +2768,8 @@ async def collect_business_assets(business_id: str, db: Session = Depends(get_db
     stored = await _collect_web_assets(db, b, log=logs.append, force=True)
     profile = b.client_profile if isinstance(b.client_profile, dict) else {}
     web = profile.get("web_collected") or {}
-    return {"stored": stored, "social": web.get("social", {}), "menu_items": len(web.get("menu", [])), "logs": logs}
+    return {"pending_for_client_approval": stored, "social": web.get("social", {}),
+            "social_verified": web.get("social_verified", {}), "menu_items": len(web.get("menu", [])), "logs": logs}
 
 
 @app.post("/businesses/{business_id}/enrich")

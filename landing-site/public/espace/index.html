@@ -218,6 +218,9 @@ select.input{padding-right:8px}
 .thumb.pending img{opacity:.45}
 .thumb .ov{position:absolute;inset:0;display:grid;place-items:center;color:var(--brand-600)}
 .thumb .meta{position:absolute;left:0;right:0;bottom:0;padding:16px 6px 4px;background:linear-gradient(transparent,rgb(0 0 0/.6));color:#fff;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thumb.web img{opacity:.82}
+.thumb .web-tag{position:absolute;left:6px;top:6px;padding:2px 7px;border-radius:999px;background:rgb(255 255 255/.94);font-size:11px;font-weight:600;color:var(--ink,#222);box-shadow:0 1px 3px rgb(0 0 0/.15)}
+.thumb .ok{position:absolute;top:6px;right:40px;width:28px;height:28px;border-radius:6px;border:0;background:rgb(255 255 255/.94);color:var(--ok,#0a7d4f);display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 3px rgb(0 0 0/.15)}
 .thumb .del{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:6px;border:0;background:rgb(255 255 255/.94);color:var(--bad);display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 3px rgb(0 0 0/.15)}
 @media (hover:hover){.thumb .del,.thumb .meta{opacity:0;transition:opacity .15s}.thumb:hover .del,.thumb:hover .meta,.thumb .del:focus-visible{opacity:1}}
 .none{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;padding:6px 0;color:var(--ink-soft)}
@@ -636,11 +639,12 @@ function infoCard() {
 
 function mediaCard() {
   const k = S.mediaTab, def = KINDS[k], items = S.media[k], pend = S.pending.filter(p => p.kind === k);
-  const remaining = def.max - items.length - pend.length, full = k !== "logo" && remaining <= 0;
-  const thumbs = items.map(m => `<li class="thumb${k === "logo" ? " logo" : ""}"><img src="${m.src}" alt="${esc(m.name)}"><div class="meta">${esc(m.name)} · ${fmtBytes(m.size)}</div>
+  const remaining = def.max - items.filter(m => !m.pending).length - pend.length, full = k !== "logo" && remaining <= 0;
+  const thumbs = items.map(m => `<li class="thumb${k === "logo" ? " logo" : ""}${m.pending ? " web" : ""}"><img src="${m.src}" alt="${esc(m.name)}"><div class="meta">${m.pending ? `Trouvée sur ${esc(m.source === "instagram" ? "Instagram" : "Facebook")}` : esc(m.name)} · ${fmtBytes(m.size)}</div>
+     ${m.pending ? `<span class="web-tag">À valider</span><button class="ok" data-act="approve-media" data-id="${m.id}" aria-label="Utiliser cette photo sur mon site" ${S.approving === m.id ? "disabled" : ""}>${ic(S.approving === m.id ? "loader" : "check", "ic-sm" + (S.approving === m.id ? " spin" : ""))}</button>` : ""}
      <button class="del" data-act="del-media" data-id="${m.id}" aria-label="Supprimer ${esc(m.name)}" ${S.deleting === m.id ? "disabled" : ""}>${ic(S.deleting === m.id ? "loader" : "trash", "ic-sm" + (S.deleting === m.id ? " spin" : ""))}</button></li>`).join("")
     + pend.map(p => `<li class="thumb pending"><img src="${p.src}" alt=""><div class="ov">${ic("loader", "ic-xl spin")}</div></li>`).join("");
-  return `<section class="card" id="media-card"><div class="card-h"><h2 class="card-t">Tes photos & logo</h2><p class="card-d">Des images nettes et lumineuses font toute la différence. 10 Mo max par fichier.</p></div>
+  return `<section class="card" id="media-card"><div class="card-h"><h2 class="card-t">Tes photos & logo</h2><p class="card-d">Des images nettes et lumineuses font toute la différence. 10 Mo max par fichier.${Object.values(S.media).flat().some(m => m.pending) ? " Les photos « À valider » viennent de tes réseaux : clique ✓ pour les utiliser sur ton site, ou supprime-les." : ""}</p></div>
   <div class="card-c stack-sm">
    <div class="tabs" role="tablist" aria-label="Type de média">${Object.entries(KINDS).map(([id, d]) => { const n = S.media[id].length; return `<button class="tab${id === k ? " on" : ""}" role="tab" aria-selected="${id === k}" data-act="tab" data-k="${id}">${d.label}${n ? ` <span class="badge brand">${n}</span>` : ""}</button>`; }).join("")}</div>
    <div class="drop${full ? " full" : ""}" data-act="pick" role="button" tabindex="0" aria-label="Ajouter : ${def.label}">
@@ -1256,7 +1260,7 @@ function addFiles(files) {
     if (f.size > 10 * 1048576) { toast(`« ${f.name} » refusé : 10 Mo maximum.`, "error"); continue; }
     acc.push(f);
   }
-  const slots = k === "logo" ? 1 : Math.max(0, def.max - S.media[k].length - S.pending.filter(p => p.kind === k).length);
+  const slots = k === "logo" ? 1 : Math.max(0, def.max - S.media[k].filter(m => !m.pending).length - S.pending.filter(p => p.kind === k).length);
   if (acc.length > slots) toast(`Maximum ${def.max} fichier(s) pour « ${def.label} ».`, "warn");
   acc.slice(0, slots).forEach(async f => {
     const id = uid();
@@ -1274,6 +1278,20 @@ function addFiles(files) {
       toast(err instanceof ApiError ? err.message : `« ${f.name} » : lecture impossible.`, "error");
     }
   });
+}
+async function approveMedia(id) {
+  S.approving = id; replace("media-card", mediaCard());
+  try {
+    const r = await api(`/client/space/media/${encodeURIComponent(id)}/approve`, { method:"POST", body:{} });
+    for (const k in S.media) {
+      if (!S.media[k].some(m => m.id === id)) continue;
+      // Un seul logo : la version validée remplace l'ancien logo.
+      if (k === "logo") S.media[k] = S.media[k].filter(m => m.id === id || m.pending);
+      S.media[k] = S.media[k].map(m => m.id === id ? { ...m, pending:false, name:r.name || m.name } : m);
+    }
+    toast("Photo validée : elle sera utilisée sur ton site.");
+  } catch (err) { toast(err.message, "error"); }
+  S.approving = null; replace("media-card", mediaCard());
 }
 async function delMedia(id) {
   S.deleting = id; replace("media-card", mediaCard());
@@ -1313,6 +1331,7 @@ const ACTS = {
   tab:t => { S.mediaTab = t.dataset.k; replace("media-card", mediaCard()); },
   pick:t => { if (!t.classList.contains("full")) $("#file-in").click(); },
   "del-media":t => delMedia(t.dataset.id),
+  "approve-media":t => approveMedia(t.dataset.id),
   device:t => { S.device = t.dataset.d; replace("preview-card", previewCard()); refreshPreview(); },
   "pv-refresh":() => { refreshPreview(); toast("Aperçu rechargé.", "info"); },
   "view-site":openSite,

@@ -348,7 +348,9 @@ def space_state(db: Session, b: Business) -> dict:
     media = {k: [] for k in MEDIA_KINDS}
     rows = db.query(ClientMedia).filter(ClientMedia.business_id == b.id).order_by(ClientMedia.created_at).all()
     for m in rows:
-        media.setdefault(m.kind, []).append({"id": m.id, "name": m.name, "size": m.size, "src": _media_url(m)})
+        media.setdefault(m.kind, []).append({"id": m.id, "name": m.name, "size": m.size, "src": _media_url(m),
+                                             "pending": is_pending_web_media(m),
+                                             "source": _web_source(m)})
     requests = db.query(ClientRequest).filter(ClientRequest.business_id == b.id) \
         .order_by(ClientRequest.created_at.desc()).limit(50).all()
     plan = b.plan_tier if b.plan_tier in PLAN_CATALOG else "pro"
@@ -501,7 +503,8 @@ def sniff_image(data: bytes, name: str) -> str | None:
 
 def _sync_profile_media(db: Session, b: Business) -> None:
     """Expose les médias au pipeline de génération (profil client : logo + photos)."""
-    rows = db.query(ClientMedia).filter(ClientMedia.business_id == b.id).order_by(ClientMedia.created_at).all()
+    rows = [m for m in db.query(ClientMedia).filter(ClientMedia.business_id == b.id)
+            .order_by(ClientMedia.created_at).all() if not is_pending_web_media(m)]
     base = frontend_url()
     logo = next((f"{base}{_media_url(m)}" for m in rows if m.kind == "logo"), "")
     photos = [{"url": f"{base}{_media_url(m)}", "kind": m.kind, "name": m.name} for m in rows if m.kind != "logo"]
@@ -513,52 +516,113 @@ def _sync_profile_media(db: Session, b: Business) -> None:
     _refresh_progress(b, profile)
 
 
-WEB_MEDIA_PREFIX = "web-"  # médias collectés automatiquement (Facebook / Instagram)
+WEB_MEDIA_PREFIX = "web-"  # médias trouvés sur les réseaux publics du commerce
+WEB_PENDING_PREFIX = "web-pending-"  # pas encore validés par le client : jamais publiés
 _WEB_KIND_MAP = {"logo": "logo", "devanture": "devanture", "equipe": "equipe",
                  "produit": "realisation", "menu": "realisation", "ambiance": "realisation"}
 _EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+MAX_PENDING_PER_KIND = 6
+
+
+def is_pending_web_media(m: ClientMedia) -> bool:
+    return (m.name or "").startswith(WEB_PENDING_PREFIX)
+
+
+def _web_source(m: ClientMedia) -> str:
+    name = m.name or ""
+    if not name.startswith(WEB_MEDIA_PREFIX):
+        return ""
+    rest = name[len(WEB_PENDING_PREFIX):] if is_pending_web_media(m) else name[len(WEB_MEDIA_PREFIX):]
+    return rest.split("-", 1)[0]
 
 
 def store_collected_assets(db: Session, b: Business, result: dict) -> dict:
-    """Enregistre la collecte web comme médias client (remplaçables dans l'espace client).
+    """Range la collecte web comme médias « à valider » dans l'espace client.
 
-    Les dépôts du client ne sont jamais écrasés : les anciens médias « web- » sont
-    remplacés, le logo web n'est ajouté que si le client n'en a pas déposé, et les
-    quotas MEDIA_KINDS sont respectés.
+    Trouver une photo publique ne donne pas le droit de la republier : rien de ce qui est
+    stocké ici n'entre dans la génération tant que le client ne l'a pas approuvé
+    (POST /client/space/media/{id}/approve). Les anciennes propositions non validées sont
+    remplacées ; les médias du client et ceux qu'il a validés ne sont jamais touchés.
     """
     db.query(ClientMedia).filter(ClientMedia.business_id == b.id,
-                                 ClientMedia.name.like(f"{WEB_MEDIA_PREFIX}%")).delete(synchronize_session=False)
-    counts = {}
-    for m in db.query(ClientMedia).filter(ClientMedia.business_id == b.id).all():
-        counts[m.kind] = counts.get(m.kind, 0) + 1
+                                 ClientMedia.name.like(f"{WEB_PENDING_PREFIX}%")).delete(synchronize_session=False)
     stored = {}
     for i, img in enumerate(result.get("images") or []):
         kind = _WEB_KIND_MAP.get(img.get("kind"))
-        if not kind or counts.get(kind, 0) >= MEDIA_KINDS[kind]:
+        if not kind or stored.get(kind, 0) >= (1 if kind == "logo" else MAX_PENDING_PER_KIND):
             continue
         label = re.sub(r"[^\w\-]", "", str(img.get("kind") or ""))
-        name = f"{WEB_MEDIA_PREFIX}{img.get('source', 'web')}-{label}-{i + 1}.{_EXT.get(img['mime'], 'jpg')}"
+        source = re.sub(r"[^a-z]", "", str(img.get("source") or "web").lower()) or "web"
+        name = f"{WEB_PENDING_PREFIX}{source}-{label}-{i + 1}.{_EXT.get(img['mime'], 'jpg')}"
         db.add(ClientMedia(id=uuid.uuid4().hex, business_id=b.id, kind=kind, name=name,
                            mime=img["mime"], size=len(img["data"]), data=img["data"]))
-        counts[kind] = counts.get(kind, 0) + 1
         stored[kind] = stored.get(kind, 0) + 1
     db.flush()
     profile = dict(_profile(b))
+    previous = profile.get("web_collected") if isinstance(profile.get("web_collected"), dict) else {}
+    verified = dict(result.get("social_verified") or {})
     social = dict(profile.get("social") or {})
+    # Seuls les comptes liés depuis le site officiel s'affichent d'office sur le site.
     for k, v in (result.get("social") or {}).items():
-        if not social.get(k):
+        if not social.get(k) and verified.get(k) == "linked_from_official_website":
             social[k] = v
     profile["social"] = social
     profile["web_collected"] = {
         "collected_at": result.get("collected_at"),
         "social": result.get("social") or {},
+        "social_verified": verified,
+        # Texte (carte, horaires) utilisable seulement si la source est sûre : compte lié
+        # depuis le site officiel, ou client ayant déjà validé un média de ces comptes.
+        "confirmed_by_client": bool(previous.get("confirmed_by_client")),
         "menu": result.get("menu") or [],
         "info": result.get("info") or {},
-        "stored": stored,
+        "pending": stored,
     }
     set_profile(b, profile)
     _sync_profile_media(db, b)
     return stored
+
+
+def social_media_report(db: Session, b: Business) -> dict:
+    """Résumé pour le rapport de génération (même forme que social_media_photos)."""
+    profile = _profile(b)
+    web = profile.get("web_collected") if isinstance(profile.get("web_collected"), dict) else {}
+    verified = web.get("social_verified") or {}
+    accounts = [{"platform": k, "url": v, "verified": verified.get(k, "unknown")}
+                for k, v in (web.get("social") or {}).items()]
+    candidates = [{"media_id": m.id, "kind": m.kind, "platform": _web_source(m),
+                   "rights_status": "unverified" if is_pending_web_media(m) else "approved_by_client",
+                   "approved_for_site": not is_pending_web_media(m)}
+                  for m in db.query(ClientMedia).filter(ClientMedia.business_id == b.id,
+                                                        ClientMedia.name.like(f"{WEB_MEDIA_PREFIX}%")).all()]
+    return {"accounts": accounts, "photo_candidates": candidates}
+
+
+@router.post("/client/space/media/{media_id}/approve")
+async def approve_media(media_id: str, b: Business = Depends(client_business), db: Session = Depends(get_db)):
+    """Le client confirme qu'une image trouvée sur ses réseaux peut être utilisée sur son site."""
+    m = db.query(ClientMedia).filter(ClientMedia.id == media_id, ClientMedia.business_id == b.id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="Fichier introuvable.")
+    if not is_pending_web_media(m):
+        return {"status": "approved", "id": m.id}
+    others = db.query(ClientMedia).filter(ClientMedia.business_id == b.id, ClientMedia.kind == m.kind,
+                                          ClientMedia.id != m.id,
+                                          ~ClientMedia.name.like(f"{WEB_PENDING_PREFIX}%"))
+    if m.kind == "logo":
+        others.delete(synchronize_session=False)
+    elif others.count() >= MEDIA_KINDS[m.kind]:
+        raise HTTPException(status_code=409, detail=f"Maximum {MEDIA_KINDS[m.kind]} fichier(s) pour cette catégorie : supprime-en un d'abord.")
+    m.name = WEB_MEDIA_PREFIX + m.name[len(WEB_PENDING_PREFIX):]
+    profile = dict(_profile(b))
+    web = dict(profile.get("web_collected") or {})
+    web["confirmed_by_client"] = True
+    profile["web_collected"] = web
+    set_profile(b, profile)
+    db.flush()
+    _sync_profile_media(db, b)
+    db.commit()
+    return {"status": "approved", "id": m.id, "name": m.name}
 
 
 @router.post("/client/space/media")
@@ -582,7 +646,7 @@ async def upload_media(data: dict, b: Business = Depends(client_business), db: S
     existing = db.query(ClientMedia).filter(ClientMedia.business_id == b.id, ClientMedia.kind == kind)
     if kind == "logo":
         existing.delete()
-    elif existing.count() >= MEDIA_KINDS[kind]:
+    elif existing.filter(~ClientMedia.name.like(f"{WEB_PENDING_PREFIX}%")).count() >= MEDIA_KINDS[kind]:
         raise HTTPException(status_code=409, detail=f"Maximum {MEDIA_KINDS[kind]} fichier(s) pour cette catégorie.")
     m = ClientMedia(id=uuid.uuid4().hex, business_id=b.id, kind=kind, name=name, mime=mime,
                     size=len(content), data=content)

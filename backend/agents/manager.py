@@ -471,6 +471,10 @@ def web_collected_prompt(business_data: dict) -> str:
     web = profile.get("web_collected") if isinstance(profile, dict) else None
     if not isinstance(web, dict):
         return ""
+    # Comptes trouvés par recherche : pas encore sûrs que ce soit le bon commerce.
+    trusted = web.get("confirmed_by_client") or "linked_from_official_website" in (web.get("social_verified") or {}).values()
+    if not trusted:
+        return ""
     lines = []
     menu = [m for m in (web.get("menu") or []) if isinstance(m, dict) and m.get("name")]
     if menu:
@@ -482,7 +486,8 @@ def web_collected_prompt(business_data: dict) -> str:
         lines.append(f"Présentation publiée par le commerce (s'en inspirer) : {info['description'].strip()[:600]}")
     if info.get("hours"):
         lines.append(f"Horaires publiés sur leurs réseaux : {str(info['hours'])[:300]}")
-    social = web.get("social") or {}
+    social = {k: v for k, v in (web.get("social") or {}).items()
+              if web.get("confirmed_by_client") or (web.get("social_verified") or {}).get(k) == "linked_from_official_website"}
     if social:
         lines.append("Réseaux sociaux (icônes cliquables dans le footer) : "
                      + " | ".join(f"{k} {v}" for k, v in social.items()))

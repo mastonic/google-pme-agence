@@ -11,9 +11,9 @@ fiche Google, puis basculait sur des images IA ou Pexels.
 4. Trier chaque image avec Gemini Vision : logo, devanture, produit, menu, equipe, rejet ;
    lire les produits et prix sur les images de carte.
 
-Le résultat est stocké par main.store_collected_assets() dans ClientMedia : les photos
-apparaissent dans l'espace client (le client peut les retirer) et passent en priorité
-dans la génération via client_assets().
+Droits : trouver une photo publique ne donne pas le droit de la republier. Les images
+sont stockées par client_space_api.store_collected_assets() comme médias « à valider » :
+elles n'entrent dans la génération qu'une fois approuvées par le client dans son espace.
 """
 from __future__ import annotations
 
@@ -83,27 +83,36 @@ def social_links_from_html(html: str) -> dict:
 
 
 def find_social_urls(name: str, address: str, website: str = "", known: dict | None = None) -> dict:
-    """Retourne {"facebook": url, "instagram": url} (clés absentes si introuvable)."""
-    found = {k: v for k, v in (known or {}).items() if k in ("facebook", "instagram") and v}
+    """Retourne {"facebook": url, "instagram": url, "verified": {plateforme: niveau}}.
+
+    Niveaux : "linked_from_official_website" (lien présent sur le site officiel, via le
+    contrôle anti-SSRF de social_media_photos) > "client_profile" > "found_by_search"
+    (Perplexity : à confirmer par le client avant toute utilisation publique).
+    """
+    from backend.services.social_media_photos import discover_official_accounts
+    found, verified = {}, {}
+    for k, v in (known or {}).items():
+        if k in ("facebook", "instagram") and v:
+            found[k], verified[k] = v, "client_profile"
     site = _safe_website_url(website)
-    if site and len(found) < 2:
-        try:
-            resp = requests.get(site, timeout=8, headers={"User-Agent": "Mozilla/5.0 LocalPulse"})
-            if resp.status_code < 400:
-                for k, v in social_links_from_html(resp.text).items():
-                    found.setdefault(k, v)
-        except requests.RequestException:
-            pass
+    if site:
+        for acc in discover_official_accounts(site):
+            k = acc.get("platform")
+            if k in ("facebook", "instagram") and k not in found:
+                found[k], verified[k] = acc["url"], "linked_from_official_website"
     perplexity = PerplexityService()
     if len(found) < 2 and perplexity.enabled:
         for k, v in _perplexity_socials(perplexity, name, address).items():
-            found.setdefault(k, v)
+            if k not in found:
+                found[k], verified[k] = v, "found_by_search"
     if found.get("facebook"):
         found["facebook"] = clean_facebook_url(found["facebook"])
     if found.get("instagram"):
         user = instagram_username(found["instagram"])
         found["instagram"] = f"https://www.instagram.com/{user}" if user else ""
-    return {k: v for k, v in found.items() if v}
+    out = {k: v for k, v in found.items() if v}
+    out["verified"] = {k: verified[k] for k in out if k in verified}
+    return out
 
 
 def _perplexity_socials(p: PerplexityService, name: str, address: str) -> dict:
@@ -296,7 +305,8 @@ def collect_assets(name: str, address: str, website: str = "", known_social: dic
      "menu": [...], "info": {...}, "collected_at": iso}
     """
     social = find_social_urls(name, address, website, known_social)
-    log(f"🔗 Réseaux trouvés : {', '.join(f'{k} {v}' for k, v in social.items()) or 'aucun'}")
+    verified = social.pop("verified", {})
+    log(f"🔗 Réseaux trouvés : {', '.join(f'{k} {v} ({verified.get(k)})' for k, v in social.items()) or 'aucun'}")
     raw, info = [], {}
     if social.get("facebook"):
         fb = collect_facebook(social["facebook"])
@@ -341,5 +351,5 @@ def collect_assets(name: str, address: str, website: str = "", known_social: dic
         counts[i["kind"]] = counts.get(i["kind"], 0) + 1
     log(f"📸 {len(images)} images réelles retenues sur {len(raw)} trouvées "
         f"({', '.join(f'{k} {v}' for k, v in counts.items()) or 'aucune'}) ; {len(dedup_menu)} produits lus sur la carte")
-    return {"social": social, "images": images, "menu": dedup_menu, "info": info,
+    return {"social": social, "social_verified": verified, "images": images, "menu": dedup_menu, "info": info,
             "collected_at": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z"}

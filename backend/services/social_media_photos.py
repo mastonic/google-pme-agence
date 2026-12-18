@@ -81,7 +81,7 @@ def discover_official_accounts(website: str) -> list[dict]:
         if p.scheme != "https" or not platform or not segments:
             continue
         handle = segments[0].lstrip("@")
-        if handle.lower() in BLOCKED_HANDLES or not re.fullmatch(r"[\\w.\\-]{2,80}", handle):
+        if handle.lower() in BLOCKED_HANDLES or not re.fullmatch(r"[\w.\-]{2,80}", handle):
             continue
         canonical = f"https://{p.hostname}/{handle}/"
         if canonical not in seen:
